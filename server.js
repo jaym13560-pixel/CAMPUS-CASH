@@ -36,6 +36,7 @@ const userView = u => ({ id:u.id, fullName:u.full_name, email:u.email, phone:u.p
 
 async function init() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required. Configure PostgreSQL before starting the app.');
+  if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) throw new Error('SESSION_SECRET must be set to a random value of at least 32 characters.');
   const schema = fs.readFileSync(path.join(__dirname,'schema.sql'),'utf8');
   await query(schema);
   const email = emailOf(process.env.ADMIN_EMAIL);
