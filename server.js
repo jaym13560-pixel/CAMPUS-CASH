@@ -123,11 +123,12 @@ app.get('/api/admin/overview',requireAuth,requireAdmin,asyncRoute(async(_req,res
   ]);res.json({students:users.rows[0].count,pendingJobs:jobs.rows[0].count,pendingSurveys:surveys.rows[0].count,pendingWithdrawals:withdrawals.rows[0].count});
 }));
 app.get('/api/admin/review-queue',requireAuth,requireAdmin,asyncRoute(async(_req,res)=>{
- const [jobs,surveys,withdrawals]=await Promise.all([
+ const [jobs,surveys,withdrawals,campaigns]=await Promise.all([
   query("SELECT j.*,u.full_name AS creator FROM jobs j LEFT JOIN users u ON u.id=j.created_by WHERE j.status='pending' ORDER BY j.created_at"),
   query("SELECT s.*,u.full_name,u.email FROM survey_submissions s JOIN users u ON u.id=s.user_id WHERE s.status='pending' ORDER BY s.created_at"),
-  query("SELECT w.*,u.full_name,u.email FROM withdrawals w JOIN users u ON u.id=w.user_id WHERE w.status='pending' ORDER BY w.created_at")
- ]);res.json({jobs:jobs.rows,surveys:surveys.rows,withdrawals:withdrawals.rows});
+  query("SELECT w.*,u.full_name,u.email FROM withdrawals w JOIN users u ON u.id=w.user_id WHERE w.status='pending' ORDER BY w.created_at"),
+  query("SELECT * FROM surveys WHERE status='pending' ORDER BY created_at")
+ ]);res.json({jobs:jobs.rows,surveys:surveys.rows,withdrawals:withdrawals.rows,campaigns:campaigns.rows});
 }));
 app.patch('/api/admin/jobs/:id',requireAuth,requireAdmin,asyncRoute(async(req,res)=>{
  const status=clean(req.body.status);if(!['approved','rejected','closed'].includes(status))return fail(res,400,'Invalid job status.');
