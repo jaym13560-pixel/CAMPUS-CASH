@@ -44,8 +44,7 @@ async function init() {
     const exists = await query('SELECT id FROM users WHERE email=$1',[email]);
     if (!exists.rowCount) {
       const hash = await bcrypt.hash(password,12);
-      await query("INSERT INTO users(full_name,email,university,password_hash,role) VALUES($1,$2,$3,$4,'admin')",['CAMPUS CASH Admin',email,'Platform']);
-      await query('UPDATE users SET password_hash=$1 WHERE email=$2',[hash,email]);
+      await query("INSERT INTO users(full_name,email,university,password_hash,role) VALUES($1,$2,$3,$4,'admin')",['CAMPUS CASH Admin',email,'Platform',hash]);
       console.log('Initial administrator account created.');
     }
   }
@@ -105,7 +104,8 @@ app.post('/api/withdrawals',requireAuth,asyncRoute(async(req,res)=>{
   if(!Number.isInteger(amount)||amount<100||!/^254[17]\d{8}$/.test(phone))return fail(res,400,'Minimum withdrawal is KSh 100. Enter an M-Pesa number in 2547XXXXXXXX or 2541XXXXXXXX format.');
   const client=await pool.connect();
   try{await client.query('BEGIN');
-    const b=await client.query('SELECT COALESCE(SUM(amount_kes),0)::int AS balance FROM wallet_ledger WHERE user_id=$1 FOR UPDATE',[req.session.user.id]);
+    await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[req.session.user.id]);
+    const b=await client.query('SELECT COALESCE(SUM(amount_kes),0)::int AS balance FROM wallet_ledger WHERE user_id=$1',[req.session.user.id]);
     if(b.rows[0].balance<amount){await client.query('ROLLBACK');return fail(res,400,'Insufficient available balance.');}
     const w=await client.query('INSERT INTO withdrawals(user_id,amount_kes,phone) VALUES($1,$2,$3) RETURNING id',[req.session.user.id,amount,phone]);
     await client.query('INSERT INTO wallet_ledger(user_id,amount_kes,entry_type,reference,description) VALUES($1,$2,\'withdrawal\',$3,$4)',[req.session.user.id,-amount,'withdrawal-request-'+w.rows[0].id,'Withdrawal requested']);
