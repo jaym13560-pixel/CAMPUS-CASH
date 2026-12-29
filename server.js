@@ -45,9 +45,9 @@ const mpesaConfig = () => {
     transactionType: process.env.MPESA_TRANSACTION_TYPE || 'CustomerPayBillOnline' };
 };
 const mpesaTimestamp = () => {
-  const d = new Date();
-  return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0'),
-    String(d.getHours()).padStart(2,'0'),String(d.getMinutes()).padStart(2,'0'),String(d.getSeconds()).padStart(2,'0')].join('');
+  const parts = new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Nairobi',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date());
+  const v = Object.fromEntries(parts.map(p=>[p.type,p.value]));
+  return v.year+v.month+v.day+v.hour+v.minute+v.second;
 };
 const normalizeMpesaPhone = value => {
   let p = String(value || '').replace(/[\\s()+-]/g,'');
