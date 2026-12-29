@@ -35,14 +35,18 @@ const requireAdmin = (req,res,next) => req.session.user?.role === 'admin' ? next
 const userView = u => ({ id:u.id, fullName:u.full_name, email:u.email, phone:u.phone, university:u.university, role:u.role, createdAt:u.created_at });
 
 const mpesaConfig = () => {
+  const transactionType = process.env.MPESA_TRANSACTION_TYPE || 'CustomerPayBillOnline';
   const required = ['MPESA_CONSUMER_KEY','MPESA_CONSUMER_SECRET','MPESA_SHORTCODE','MPESA_PASSKEY'];
+  if (transactionType === 'CustomerBuyGoodsOnline' && !process.env.MPESA_TILL_NUMBER) required.push('MPESA_TILL_NUMBER');
   const missing = required.filter(k => !process.env[k]);
   if (missing.length) throw new Error('M-Pesa is not configured yet. Add the Daraja settings in Render.');
   const env = (process.env.MPESA_ENV || 'sandbox').toLowerCase();
   if (!['sandbox','production'].includes(env)) throw new Error('MPESA_ENV must be sandbox or production.');
   const base = env === 'production' ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke';
-  return { base, shortcode: process.env.MPESA_SHORTCODE, passkey: process.env.MPESA_PASSKEY,
-    transactionType: process.env.MPESA_TRANSACTION_TYPE || 'CustomerPayBillOnline' };
+  if (!['CustomerPayBillOnline','CustomerBuyGoodsOnline'].includes(transactionType)) throw new Error('MPESA_TRANSACTION_TYPE must be CustomerPayBillOnline or CustomerBuyGoodsOnline.');
+  return { base, shortcode: process.env.MPESA_SHORTCODE,
+    partyB: transactionType === 'CustomerBuyGoodsOnline' ? process.env.MPESA_TILL_NUMBER : process.env.MPESA_SHORTCODE,
+    passkey: process.env.MPESA_PASSKEY, transactionType };
 };
 const mpesaTimestamp = () => {
   const parts = new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Nairobi',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date());
@@ -133,7 +137,7 @@ app.post('/api/membership/checkout',requireAuth,asyncRoute(async(req,res)=>{
     const callback=process.env.MPESA_CALLBACK_URL || (process.env.APP_BASE_URL || '').replace(/\/$/,'')+'/api/payments/mpesa/callback';
     if(!callback.startsWith('https://')) throw new Error('Set MPESA_CALLBACK_URL to the public HTTPS callback URL in Render.');
     const payload={BusinessShortCode:cfg.shortcode,Password:mpesaPassword(cfg,timestamp),Timestamp:timestamp,TransactionType:cfg.transactionType,
-      Amount:200,PartyA:phone,PartyB:cfg.shortcode,PhoneNumber:phone,CallBackURL:callback,AccountReference:ref,TransactionDesc:'CAMPUS CASH Premium 30 days'};
+      Amount:200,PartyA:phone,PartyB:cfg.partyB,PhoneNumber:phone,CallBackURL:callback,AccountReference:ref,TransactionDesc:'CAMPUS CASH Premium'};
     const r=await fetch(cfg.base+'/mpesa/stkpush/v1/processrequest',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const data=await r.json().catch(()=>({}));
     if(!r.ok || data.ResponseCode!=='0' || !data.CheckoutRequestID) {
