@@ -102,7 +102,7 @@ app.post('/api/surveys/:id/submit',requireAuth,asyncRoute(async(req,res)=>{
 }));
 app.post('/api/withdrawals',requireAuth,asyncRoute(async(req,res)=>{
   const amount=Number(req.body.amount),phone=clean(req.body.phone);
-  if(!Number.isInteger(amount)||amount<100||!/^254[17]\d{8}$/.test(phone))return fail(res,400,'Minimum withdrawal is KSh 100. Enter an M-Pesa number in 2547XXXXXXXX or 2541XXXXXXXX format.');
+  if(!Number.isInteger(amount)||amount<500||!/^254[17]\d{8}$/.test(phone))return fail(res,400,'Minimum withdrawal is KSh 500. Enter an M-Pesa number in 2547XXXXXXXX or 2541XXXXXXXX format.');
   const client=await pool.connect();
   try{await client.query('BEGIN');
     await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[req.session.user.id]);
