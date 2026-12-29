@@ -39,3 +39,7 @@ Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` before first startup. The first admin is 
 - Secure sponsor contracts and prefund every reward campaign.
 - Add a reviewed Daraja integration only after Safaricom approval and credential validation.
 - Test backups, restore procedures, rate limits, monitoring and payout reconciliation.
+
+
+## M-Pesa Premium membership setup
+Premium is optional and costs KSh 200 for 30 days. Registration, job applications and withdrawals remain free. The backend sends an STK Push and verifies the checkout using the Daraja STK Query before activating a membership. Configure these variables privately in Render: `MPESA_ENV` (sandbox first), `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_SHORTCODE`, `MPESA_PASSKEY`, `MPESA_TRANSACTION_TYPE` (`CustomerPayBillOnline` for PayBill or `CustomerBuyGoodsOnline` for Till), and `MPESA_CALLBACK_URL` (must be the public HTTPS URL `https://campus-cash-m2x2.onrender.com/api/payments/mpesa/callback`). Never commit credentials. Test in sandbox before switching to production. A successful STK request is not proof of payment.
