@@ -3,14 +3,18 @@ services:
     name: campus-cash
     runtime: node
     plan: free
+    region: oregon
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /api/health
+    autoDeployTrigger: checksPass
     envVars:
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: campus-cash-db
+          property: connectionString
       - key: SESSION_SECRET
         generateValue: true
       - key: ADMIN_EMAIL
@@ -19,3 +23,11 @@ services:
         sync: false
       - key: TRUST_PROXY
         value: "true"
+
+databases:
+  - name: campus-cash-db
+    databaseName: campus_cash
+    user: campus_cash_user
+    plan: free
+    region: oregon
+    postgresMajorVersion: "16"
