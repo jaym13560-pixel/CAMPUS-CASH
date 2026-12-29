@@ -34,6 +34,69 @@ const requireAuth = (req,res,next) => req.session.user ? next() : fail(res,401,'
 const requireAdmin = (req,res,next) => req.session.user?.role === 'admin' ? next() : fail(res,403,'Administrator access required.');
 const userView = u => ({ id:u.id, fullName:u.full_name, email:u.email, phone:u.phone, university:u.university, role:u.role, createdAt:u.created_at });
 
+const mpesaConfig = () => {
+  const required = ['MPESA_CONSUMER_KEY','MPESA_CONSUMER_SECRET','MPESA_SHORTCODE','MPESA_PASSKEY'];
+  const missing = required.filter(k => !process.env[k]);
+  if (missing.length) throw new Error('M-Pesa is not configured yet. Add the Daraja settings in Render.');
+  const env = (process.env.MPESA_ENV || 'sandbox').toLowerCase();
+  if (!['sandbox','production'].includes(env)) throw new Error('MPESA_ENV must be sandbox or production.');
+  const base = env === 'production' ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke';
+  return { base, shortcode: process.env.MPESA_SHORTCODE, passkey: process.env.MPESA_PASSKEY,
+    transactionType: process.env.MPESA_TRANSACTION_TYPE || 'CustomerPayBillOnline' };
+};
+const mpesaTimestamp = () => {
+  const d = new Date();
+  return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0'),
+    String(d.getHours()).padStart(2,'0'),String(d.getMinutes()).padStart(2,'0'),String(d.getSeconds()).padStart(2,'0')].join('');
+};
+const normalizeMpesaPhone = value => {
+  let p = String(value || '').replace(/[\\s()+-]/g,'');
+  if (p.startsWith('0')) p = '254' + p.slice(1);
+  if (p.startsWith('7') || p.startsWith('1')) p = '254' + p;
+  return /^254[17]\\d{8}$/.test(p) ? p : null;
+};
+let mpesaTokenCache = { token: null, expiresAt: 0 };
+async function mpesaToken(cfg) {
+  if (mpesaTokenCache.token && mpesaTokenCache.expiresAt > Date.now()+60000) return mpesaTokenCache.token;
+  const auth = Buffer.from(process.env.MPESA_CONSUMER_KEY + ':' + process.env.MPESA_CONSUMER_SECRET).toString('base64');
+  const r = await fetch(cfg.base + '/oauth/v1/generate?grant_type=client_credentials',{headers:{Authorization:'Basic '+auth}});
+  const data = await r.json();
+  if (!r.ok || !data.access_token) throw new Error('Could not authenticate with M-Pesa Daraja.');
+  mpesaTokenCache = { token:data.access_token, expiresAt:Date.now()+(Number(data.expires_in||3600)*1000) };
+  return data.access_token;
+}
+function mpesaPassword(cfg, timestamp) {
+  return Buffer.from(cfg.shortcode + cfg.passkey + timestamp).toString('base64');
+}
+async function queryMpesaCheckout(cfg, checkoutRequestId) {
+  const token = await mpesaToken(cfg), timestamp = mpesaTimestamp();
+  const r = await fetch(cfg.base + '/mpesa/stkpushquery/v1/query',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+    body:JSON.stringify({BusinessShortCode:cfg.shortcode,Password:mpesaPassword(cfg,timestamp),Timestamp:timestamp,CheckoutRequestID:checkoutRequestId})});
+  const data = await r.json().catch(()=>({}));
+  if (!r.ok) throw new Error('M-Pesa payment verification request failed.');
+  return data;
+}
+async function activateMembershipForPayment(paymentId, receipt) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const p = await client.query("SELECT * FROM payments WHERE id=$1 FOR UPDATE",[paymentId]);
+    if (!p.rowCount) { await client.query('ROLLBACK'); return false; }
+    const row = p.rows[0];
+    if (row.status === 'success') { await client.query('COMMIT'); return true; }
+    if (receipt) {
+      const duplicate = await client.query('SELECT id FROM payments WHERE mpesa_receipt=$1 AND id<>$2',[receipt,paymentId]);
+      if (duplicate.rowCount) { await client.query('ROLLBACK'); return false; }
+    }
+    await client.query("UPDATE payments SET status='success',mpesa_receipt=$1,result_code='0',result_description='Payment verified by STK query',paid_at=NOW(),updated_at=NOW() WHERE id=$2",[receipt||null,paymentId]);
+    await client.query("UPDATE memberships SET status='expired' WHERE user_id=$1 AND status='active' AND ends_at<=NOW()",[row.user_id]);
+    await client.query("INSERT INTO memberships(user_id,starts_at,ends_at,amount_kes,payment_reference,status) VALUES($1,NOW(),NOW()+INTERVAL '30 days',$2,$3,'active') ON CONFLICT DO NOTHING",[row.user_id,row.amount_kes,'mpesa-payment-'+paymentId]);
+    await client.query('COMMIT');
+    return true;
+  } catch(e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+}
+
+
 async function init() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required. Configure PostgreSQL before starting the app.');
   if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) throw new Error('SESSION_SECRET must be set to a random value of at least 32 characters.');
@@ -52,6 +115,68 @@ async function init() {
 }
 app.get('/api/health', asyncRoute(async (_req,res) => { await query('SELECT 1'); res.json({status:'ok',service:'campus-cash'}); }));
 app.get('/api/me', (req,res) => res.json({ user:req.session.user || null }));
+
+app.post('/api/membership/checkout',requireAuth,asyncRoute(async(req,res)=>{
+  let cfg;
+  try { cfg=mpesaConfig(); } catch(e) { return fail(res,503,e.message); }
+  const phone=normalizeMpesaPhone(req.body.phone);
+  if(!phone) return fail(res,400,'Enter a valid Safaricom number, e.g. 0712345678 or 254712345678.');
+  const active=await query("SELECT id,ends_at FROM memberships WHERE user_id=$1 AND status='active' AND ends_at>NOW() ORDER BY ends_at DESC LIMIT 1",[req.session.user.id]);
+  if(active.rowCount) return fail(res,409,'Your Premium membership is already active until '+active.rows[0].ends_at.toISOString()+'.');
+  const pending=await query("SELECT id FROM payments WHERE user_id=$1 AND purpose='premium_membership' AND status='pending' AND created_at>NOW()-INTERVAL '10 minutes' ORDER BY id DESC LIMIT 1",[req.session.user.id]);
+  if(pending.rowCount) return fail(res,409,'You already have a pending M-Pesa request. Check your phone or wait a few minutes before trying again.');
+  const ref='CC'+Date.now().toString().slice(-8)+Math.floor(Math.random()*90+10);
+  const created=await query("INSERT INTO payments(user_id,purpose,amount_kes,phone,account_reference) VALUES($1,'premium_membership',200,$2,$3) RETURNING id",[req.session.user.id,phone,ref]);
+  const paymentId=created.rows[0].id;
+  try {
+    const token=await mpesaToken(cfg), timestamp=mpesaTimestamp();
+    const callback=process.env.MPESA_CALLBACK_URL || (process.env.APP_BASE_URL || '').replace(/\\/$/,'')+'/api/payments/mpesa/callback';
+    if(!callback.startsWith('https://')) throw new Error('Set MPESA_CALLBACK_URL to the public HTTPS callback URL in Render.');
+    const payload={BusinessShortCode:cfg.shortcode,Password:mpesaPassword(cfg,timestamp),Timestamp:timestamp,TransactionType:cfg.transactionType,
+      Amount:200,PartyA:phone,PartyB:cfg.shortcode,PhoneNumber:phone,CallBackURL:callback,AccountReference:ref,TransactionDesc:'CAMPUS CASH Premium 30 days'};
+    const r=await fetch(cfg.base+'/mpesa/stkpush/v1/processrequest',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok || data.ResponseCode!=='0' || !data.CheckoutRequestID) {
+      await query("UPDATE payments SET status='failed',result_code=$1,result_description=$2,updated_at=NOW() WHERE id=$3",[String(data.errorCode||data.ResponseCode||'REQUEST_FAILED'),String(data.errorMessage||data.ResponseDescription||'Daraja did not accept the STK request'),paymentId]);
+      return fail(res,502,data.errorMessage||data.ResponseDescription||'M-Pesa could not start the payment. Please try again.');
+    }
+    await query('UPDATE payments SET merchant_request_id=$1,checkout_request_id=$2,updated_at=NOW() WHERE id=$3',[data.MerchantRequestID,data.CheckoutRequestID,paymentId]);
+    res.status(202).json({paymentId,checkoutRequestId:data.CheckoutRequestID,message:'STK prompt sent. Enter your M-Pesa PIN on your phone; Premium activates only after payment confirmation.'});
+  } catch(e) {
+    await query("UPDATE payments SET status='failed',result_description=$1,updated_at=NOW() WHERE id=$2",[e.message,paymentId]);
+    throw e;
+  }
+}));
+app.post('/api/payments/mpesa/callback',asyncRoute(async(req,res)=>{
+  res.json({ResultCode:0,ResultDesc:'Accepted'});
+  const cb=req.body?.Body?.stkCallback;
+  if(!cb?.CheckoutRequestID) return;
+  const found=await query('SELECT * FROM payments WHERE checkout_request_id=$1',[cb.CheckoutRequestID]);
+  if(!found.rowCount || found.rows[0].status==='success') return;
+  const row=found.rows[0];
+  await query('UPDATE payments SET callback_payload=$1,result_code=$2,result_description=$3,updated_at=NOW() WHERE id=$4',[JSON.stringify(req.body),String(cb.ResultCode),String(cb.ResultDesc||''),row.id]);
+  if(Number(cb.ResultCode)!==0) {
+    await query("UPDATE payments SET status='failed',updated_at=NOW() WHERE id=$1 AND status='pending'",[row.id]);
+    return;
+  }
+  try {
+    const cfg=mpesaConfig();
+    const verified=await queryMpesaCheckout(cfg,cb.CheckoutRequestID);
+    if(String(verified.ResultCode)==='0') {
+      const meta=cb.CallbackMetadata?.Item||[];
+      const receipt=meta.find(x=>x.Name==='MpesaReceiptNumber')?.Value;
+      const amount=Number(meta.find(x=>x.Name==='Amount')?.Value);
+      const paidPhone=String(meta.find(x=>x.Name==='PhoneNumber')?.Value||'');
+      if(amount===row.amount_kes && (!paidPhone || paidPhone===row.phone)) await activateMembershipForPayment(row.id,receipt?String(receipt):null);
+    }
+  } catch(e) { console.error('M-Pesa callback verification deferred:',e.message); }
+}));
+app.get('/api/membership/status',requireAuth,asyncRoute(async(req,res)=>{
+  const m=await query("SELECT id,starts_at,ends_at,amount_kes,status FROM memberships WHERE user_id=$1 AND status='active' AND ends_at>NOW() ORDER BY ends_at DESC LIMIT 1",[req.session.user.id]);
+  const p=await query("SELECT id,amount_kes,phone,status,result_description,created_at,paid_at,mpesa_receipt FROM payments WHERE user_id=$1 AND purpose='premium_membership' ORDER BY created_at DESC LIMIT 10",[req.session.user.id]);
+  res.json({membership:m.rows[0]||null,payments:p.rows});
+}));
+
 app.post('/api/auth/register', asyncRoute(async (req,res) => {
   const fullName=clean(req.body.fullName), email=emailOf(req.body.email), phone=clean(req.body.phone), university=clean(req.body.university), password=String(req.body.password||'');
   if (!fullName || !email || !university || password.length < 8) return fail(res,400,'Enter your name, email, university and a password of at least 8 characters.');
