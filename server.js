@@ -50,10 +50,10 @@ const mpesaTimestamp = () => {
   return v.year+v.month+v.day+v.hour+v.minute+v.second;
 };
 const normalizeMpesaPhone = value => {
-  let p = String(value || '').replace(/[\\s()+-]/g,'');
+  let p = String(value || '').replace(/[\s()+-]/g,'');
   if (p.startsWith('0')) p = '254' + p.slice(1);
   if (p.startsWith('7') || p.startsWith('1')) p = '254' + p;
-  return /^254[17]\\d{8}$/.test(p) ? p : null;
+  return /^254[17]\d{8}$/.test(p) ? p : null;
 };
 let mpesaTokenCache = { token: null, expiresAt: 0 };
 async function mpesaToken(cfg) {
@@ -130,7 +130,7 @@ app.post('/api/membership/checkout',requireAuth,asyncRoute(async(req,res)=>{
   const paymentId=created.rows[0].id;
   try {
     const token=await mpesaToken(cfg), timestamp=mpesaTimestamp();
-    const callback=process.env.MPESA_CALLBACK_URL || (process.env.APP_BASE_URL || '').replace(/\\/$/,'')+'/api/payments/mpesa/callback';
+    const callback=process.env.MPESA_CALLBACK_URL || (process.env.APP_BASE_URL || '').replace(/\/$/,'')+'/api/payments/mpesa/callback';
     if(!callback.startsWith('https://')) throw new Error('Set MPESA_CALLBACK_URL to the public HTTPS callback URL in Render.');
     const payload={BusinessShortCode:cfg.shortcode,Password:mpesaPassword(cfg,timestamp),Timestamp:timestamp,TransactionType:cfg.transactionType,
       Amount:200,PartyA:phone,PartyB:cfg.shortcode,PhoneNumber:phone,CallBackURL:callback,AccountReference:ref,TransactionDesc:'CAMPUS CASH Premium 30 days'};
