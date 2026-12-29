@@ -287,6 +287,13 @@ app.patch('/api/admin/withdrawals/:id',requireAuth,requireAdmin,asyncRoute(async
  await client.query("UPDATE withdrawals SET status=$1,mpesa_receipt=$2,admin_note=$3,processed_by=$4,processed_at=NOW() WHERE id=$5",[status,clean(receipt),clean(note),req.session.user.id,row.id]);await client.query('COMMIT');res.json({message:status==='paid'?'Marked paid. Verify the M-Pesa transaction before using this status.':'Withdrawal rejected and funds returned.'});
  }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
 }));
+app.post('/api/admin/jobs',requireAuth,requireAdmin,asyncRoute(async(req,res)=>{
+ const title=clean(req.body.title),category=clean(req.body.category),description=clean(req.body.description),requirements=clean(req.body.requirements||'');
+ const payKes=Number(req.body.payKes),slots=Number(req.body.slots);
+ if(!title||title.length>120||!category||category.length>60||!description||description.length>3000||requirements.length>2000||!Number.isInteger(payKes)||payKes<0||!Number.isInteger(slots)||slots<1||slots>500)return fail(res,400,'Check the opportunity details, pay and available positions.');
+ const r=await query("INSERT INTO jobs(title,category,description,requirements,pay_kes,slots,created_by,status) VALUES($1,$2,$3,$4,$5,$6,$7,'pending') RETURNING id,title,status",[title,category,description,requirements,payKes,slots,req.session.user.id]);
+ res.status(201).json({job:r.rows[0],message:'Opportunity submitted. It will appear publicly after approval.'});
+}));
 app.post('/api/admin/surveys',requireAuth,requireAdmin,asyncRoute(async(req,res)=>{
  const {title,description,sponsor,rewardKes,fundedSlots}=req.body;
  if(!clean(title)||!clean(description)||!clean(sponsor)||!Number.isInteger(Number(rewardKes))||Number(rewardKes)<0||!Number.isInteger(Number(fundedSlots))||Number(fundedSlots)<1)return fail(res,400,'Complete all survey fields with valid reward and funded slots.');
