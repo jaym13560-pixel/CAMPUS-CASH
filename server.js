@@ -112,6 +112,8 @@ app.post('/api/withdrawals',requireAuth,asyncRoute(async(req,res)=>{
     await client.query('COMMIT');res.status(201).json({withdrawalId:w.rows[0].id,message:'Withdrawal request received. Payments are reviewed and processed manually; no withdrawal fee is charged.'});
   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
 }));
+app.get('/api/my-applications',requireAuth,asyncRoute(async(req,res)=>{const r=await query('SELECT a.id,a.status,a.created_at,j.title,j.category,j.pay_kes FROM job_applications a JOIN jobs j ON j.id=a.job_id WHERE a.user_id=$1 ORDER BY a.created_at DESC LIMIT 50',[req.session.user.id]);res.json({applications:r.rows});}));
+app.get('/api/my-withdrawals',requireAuth,asyncRoute(async(req,res)=>{const r=await query('SELECT id,amount_kes,phone,status,mpesa_receipt,admin_note,created_at,processed_at FROM withdrawals WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50',[req.session.user.id]);res.json({withdrawals:r.rows});}));
 app.get('/api/admin/overview',requireAuth,requireAdmin,asyncRoute(async(_req,res)=>{
   const [users,jobs,surveys,withdrawals]=await Promise.all([
     query('SELECT COUNT(*)::int AS count FROM users WHERE role=\'student\''),
