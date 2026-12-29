@@ -90,3 +90,26 @@ CREATE INDEX IF NOT EXISTS idx_surveys_status_created ON surveys(status,created_
 CREATE INDEX IF NOT EXISTS idx_ledger_user_created ON wallet_ledger(user_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_withdrawals_status ON withdrawals(status,created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_applications_user ON job_applications(user_id,created_at DESC);
+
+
+CREATE TABLE IF NOT EXISTS payments (
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES users(id),
+  purpose TEXT NOT NULL DEFAULT 'premium_membership',
+  amount_kes INTEGER NOT NULL CHECK (amount_kes > 0),
+  phone TEXT NOT NULL,
+  account_reference TEXT NOT NULL UNIQUE,
+  merchant_request_id TEXT,
+  checkout_request_id TEXT UNIQUE,
+  mpesa_receipt TEXT UNIQUE,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','success','failed')),
+  result_code TEXT,
+  result_description TEXT,
+  callback_payload JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  paid_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_payments_user_created ON payments(user_id,created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_payments_status_created ON payments(status,created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_memberships_payment_reference ON memberships(payment_reference) WHERE payment_reference IS NOT NULL;
