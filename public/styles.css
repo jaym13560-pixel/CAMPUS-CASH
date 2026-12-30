@@ -123,3 +123,32 @@
 /* CashBag-inspired compact account experience (CAMPUS CASH branding retained) */
 :root{--ink:#17251f;--green:#176b45;--lime:#d6ef9a;--cream:#f5f7f4;--muted:#6b7770;--line:#e5eae5}body{background:#f4f6f4}.topbar{background:#fff;border-bottom:1px solid #e7ece8;box-shadow:0 2px 12px #14271b08}.brand-mark{background:#176b45;color:#fff;border-radius:7px;font-family:Manrope;font-style:normal}.btn{border-radius:5px}.btn-primary{background:#176b45}.btn-primary:hover{background:#125638}.hero{background:#123d2b}.hero h1 em,.section-heading h2 em,.opportunity-head h2 em{color:#d6ef9a}.modal-backdrop{background:#102b20c9;backdrop-filter:blur(3px)}.modal{width:min(100%,410px);padding:30px 32px;border-radius:8px;background:#fff;box-shadow:0 18px 55px #102b2026}.modal-brand{margin-bottom:22px}.modal h2{font-size:27px;letter-spacing:-.035em}.modal-intro{line-height:1.6}.auth-tabs{margin:18px 0 16px}.auth-tab{flex:1;text-align:center}.modal label{font-size:11px;color:#35483c;margin:12px 0}.modal input{border-radius:5px;border-color:#d9e1db;padding:12px 13px;font-size:13px}.modal input:focus{border-color:#39835b;box-shadow:0 0 0 3px #39835b18}.modal .btn-full{margin-top:18px;padding:13px}.legal-note{font-size:9px}.op-card,.step,.panel,.stat-card{border-radius:7px;box-shadow:0 2px 10px #1c3c2406}.op-card{border-color:#e3eae4}.op-tag{background:#eaf4ed;color:#176b45}.op-pay{color:#176b45}.filter.active{color:#176b45}.promise{background:#123d2b}.cta{background:#e8f0e7}.cta h2 em{color:#176b45}.dashboard-body{background:#f4f6f4}.dashboard-body .topbar{background:#fff}.dashboard-wrap{max-width:1180px}.dashboard-heading h1{letter-spacing:-.04em}.panel{background:#fff;border:1px solid #e7ece8}.stat-card{background:#fff;border:1px solid #e7ece8}.admin-tag{background:#eaf4ed;color:#176b45}.review-item{border-radius:6px}
 @media(max-width:650px){.modal{padding:25px 21px;border-radius:8px}.modal h2{font-size:24px}.modal input{padding:11px}.auth-tab{padding:10px 8px}.topbar{box-shadow:none}}
+
+/* CashBag-inspired member navigation and compact workspace */
+.dashboard-layout{display:grid;grid-template-columns:238px minmax(0,1fr);align-items:start;min-height:calc(100vh - 82px)}
+.dashboard-sidebar{position:sticky;top:82px;height:calc(100vh - 82px);overflow-y:auto;background:#fff;border-right:1px solid #e5eae5;padding:22px 13px 28px}
+.sidebar-label{padding:15px 12px 8px;color:#7c8980;font-size:9px;letter-spacing:.12em;font-weight:800;text-transform:uppercase}
+.side-link{display:flex;align-items:center;gap:12px;padding:11px 12px;margin:3px 0;border-radius:6px;color:#56645b;font-size:12px;font-weight:600;transition:.16s}
+.side-link span{width:19px;text-align:center;color:#43835b;font-size:16px}
+.side-link:hover,.side-link.active{background:#edf5ef;color:#176b45}
+.dashboard-main{min-width:0}
+.dashboard-main .dashboard-wrap{max-width:1180px;padding:30px clamp(16px,3vw,42px) 48px}
+.sidebar-toggle{display:none;border:0;background:#edf5ef;color:#176b45;border-radius:5px;padding:8px 11px;font-size:18px}
+.earning-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.earning-grid article{padding:16px;border:1px solid #e5eae5;border-radius:7px;background:#fbfcfb}
+.earning-grid b{font-size:12px;color:#203c2d}
+.earning-grid p{font-size:10px;line-height:1.55;color:#68756e}
+.earning-grid a{font-size:10px;font-weight:700;color:#176b45}
+.feature-pending{display:inline-block;margin-top:3px;padding:5px 8px;border-radius:4px;background:#f1f3ee;color:#788078;font-size:9px;font-weight:700}
+@media(max-width:760px){
+.dashboard-layout{display:block;min-height:calc(100vh - 64px)}
+.dashboard-sidebar{position:fixed;z-index:40;top:0;left:0;width:min(78vw,270px);height:100dvh;transform:translateX(-105%);transition:transform .22s ease;box-shadow:12px 0 30px #14271b18;padding-top:24px}
+.dashboard-sidebar.open{transform:translateX(0)}
+.dashboard-sidebar:after{content:"";position:fixed;inset:0;left:100%;width:100vw;background:#0c1e1680;pointer-events:none;opacity:0}
+.sidebar-toggle{display:inline-block}
+.dashboard-main .dashboard-wrap{padding:19px 13px 34px}
+.dashboard-body .topbar{height:64px;padding:0 13px}
+.dashboard-body .welcome-name{font-size:10px}
+.dashboard-body .nav-actions{gap:5px}
+.earning-grid{grid-template-columns:1fr}
+}
