@@ -192,9 +192,11 @@ app.post('/api/auth/register', asyncRoute(async (req,res) => {
   } catch(e) { if(e.code==='23505') return fail(res,409,'An account with this email already exists.'); throw e; }
 }));
 app.post('/api/auth/login', asyncRoute(async (req,res) => {
-  const email=emailOf(req.body.email), password=String(req.body.password||'');
-  const r=await query('SELECT * FROM users WHERE email=$1',[email]);
-  if(!r.rowCount || !(await bcrypt.compare(password,r.rows[0].password_hash))) return fail(res,401,'Email or password is incorrect.');
+  const identifier=clean(req.body.email||req.body.identifier).toLowerCase(), digits=identifier.replace(/\\D/g,'');
+  const password=String(req.body.password||'');
+  if(!identifier||!password) return fail(res,400,'Enter your email or phone number and password.');
+  const r=await query("SELECT * FROM users WHERE lower(email)=$1 OR ($2 <> '' AND regexp_replace(COALESCE(phone,''),'[^0-9]','','g')=$2) LIMIT 1",[identifier,digits]);
+  if(!r.rowCount || !(await bcrypt.compare(password,r.rows[0].password_hash))) return fail(res,401,'Email/phone number or password is incorrect.');
   if(r.rows[0].status!=='active') return fail(res,403,'This account is suspended. Contact support.');
   req.session.regenerate(err=>{ if(err) return fail(res,500,'Could not start session.'); req.session.user=userView(r.rows[0]); req.session.save(e=>e?fail(res,500,'Could not save session.'):res.json({user:req.session.user})); });
 }));
