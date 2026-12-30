@@ -192,7 +192,7 @@ app.post('/api/auth/register', asyncRoute(async (req,res) => {
   } catch(e) { if(e.code==='23505') return fail(res,409,'An account with this email already exists.'); throw e; }
 }));
 app.post('/api/auth/login', asyncRoute(async (req,res) => {
-  const identifier=clean(req.body.email||req.body.identifier).toLowerCase(), digits=identifier.replace(/\\D/g,'');
+  const identifier=clean(req.body.email||req.body.identifier).toLowerCase(), digits=identifier.replace(/\D/g,'');
   const password=String(req.body.password||'');
   if(!identifier||!password) return fail(res,400,'Enter your email or phone number and password.');
   const r=await query("SELECT * FROM users WHERE lower(email)=$1 OR ($2 <> '' AND regexp_replace(COALESCE(phone,''),'[^0-9]','','g')=$2) LIMIT 1",[identifier,digits]);
