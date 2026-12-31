@@ -6,6 +6,7 @@ const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
+const multer = require('multer');
 const fs = require('fs');
 const path = require('path');
 
@@ -261,6 +262,68 @@ app.post('/api/withdrawals',requireAuth,asyncRoute(async(req,res)=>{
 }));
 app.get('/api/my-applications',requireAuth,asyncRoute(async(req,res)=>{const r=await query('SELECT a.id,a.status,a.created_at,j.title,j.category,j.pay_kes FROM job_applications a JOIN jobs j ON j.id=a.job_id WHERE a.user_id=$1 ORDER BY a.created_at DESC LIMIT 50',[req.session.user.id]);res.json({applications:r.rows});}));
 app.get('/api/my-withdrawals',requireAuth,asyncRoute(async(req,res)=>{const r=await query('SELECT id,amount_kes,phone,status,mpesa_receipt,admin_note,created_at,processed_at FROM withdrawals WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50',[req.session.user.id]);res.json({withdrawals:r.rows});}));
+
+const photoUpload=multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:1},fileFilter:(_req,file,cb)=>cb(null,['image/jpeg','image/png','image/webp'].includes(file.mimetype))});
+app.get('/api/photo-tasks',requireAuth,asyncRoute(async(req,res)=>{
+ const [tasks,mine]=await Promise.all([
+  query("SELECT id,title,description,category,reward_kes,sponsor,funded_slots-approved_slots AS remaining_slots FROM photo_tasks WHERE status='active' AND approved_slots<funded_slots ORDER BY created_at DESC"),
+  query("SELECT ps.id,ps.task_id,ps.status,ps.caption,ps.created_at,pt.title FROM photo_submissions ps JOIN photo_tasks pt ON pt.id=ps.task_id WHERE ps.user_id=$1 ORDER BY ps.created_at DESC LIMIT 50",[req.session.user.id])
+ ]);
+ res.json({tasks:tasks.rows,submissions:mine.rows});
+}));
+app.post('/api/photo-tasks/:id/submit',requireAuth,photoUpload.single('photo'),asyncRoute(async(req,res)=>{
+ if(!req.file)return fail(res,400,'Upload a JPEG, PNG or WebP photo up to 5 MB.');
+ const caption=clean(req.body.caption||'');if(caption.length>500)return fail(res,400,'Caption must be 500 characters or fewer.');
+ const consent=req.body.consentPublication==='true';
+ const task=await query("SELECT id FROM photo_tasks WHERE id=$1 AND status='active' AND approved_slots<funded_slots",[req.params.id]);
+ if(!task.rowCount)return fail(res,404,'This photo task is not available.');
+ try{
+  const out=await query('INSERT INTO photo_submissions(task_id,user_id,photo,mime_type,file_size,caption,consent_publication) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id',[req.params.id,req.session.user.id,req.file.buffer,req.file.mimetype,req.file.size,caption,consent]);
+  res.status(201).json({id:out.rows[0].id,message:'Photo uploaded privately and sent for review. It will not be published unless you separately consent and an administrator approves it.'});
+ }catch(e){if(e.code==='23505')return fail(res,409,'You have already submitted a photo for this task.');throw e;}
+}));
+app.get('/api/photo-submissions/:id/photo',requireAuth,asyncRoute(async(req,res)=>{
+ const p=await query("SELECT photo,mime_type,user_id FROM photo_submissions WHERE id=$1",[req.params.id]);
+ if(!p.rowCount)return fail(res,404,'Photo not found.');
+ if(req.session.user.role!=='admin'&&String(p.rows[0].user_id)!==String(req.session.user.id))return fail(res,403,'You cannot view this photo.');
+ res.set('Content-Type',p.rows[0].mime_type);res.set('Cache-Control','private, no-store');res.set('X-Content-Type-Options','nosniff');res.send(p.rows[0].photo);
+}));
+app.get('/api/admin/photo-review',requireAuth,requireAdmin,asyncRoute(async(_req,res)=>{
+ const [tasks,submissions]=await Promise.all([
+  query("SELECT * FROM photo_tasks WHERE status IN ('pending','active','paused') ORDER BY created_at DESC"),
+  query("SELECT ps.id,ps.task_id,ps.caption,ps.consent_publication,ps.status,ps.created_at,u.full_name,u.email,pt.title,pt.reward_kes,pt.funded_slots,pt.approved_slots FROM photo_submissions ps JOIN users u ON u.id=ps.user_id JOIN photo_tasks pt ON pt.id=ps.task_id WHERE ps.status='pending' ORDER BY ps.created_at")
+ ]);
+ res.json({tasks:tasks.rows,submissions:submissions.rows});
+}));
+app.post('/api/admin/photo-tasks',requireAuth,requireAdmin,asyncRoute(async(req,res)=>{
+ const title=clean(req.body.title),description=clean(req.body.description),sponsor=clean(req.body.sponsor),category=clean(req.body.category||'General');
+ const reward=Number(req.body.rewardKes),slots=Number(req.body.fundedSlots);
+ if(!title||title.length>120||!description||description.length>2500||!sponsor||sponsor.length>120||!Number.isInteger(reward)||reward<0||!Number.isInteger(slots)||slots<1||slots>500)return fail(res,400,'Enter valid task details, sponsor, reward and funded slots.');
+ const t=await query("INSERT INTO photo_tasks(title,description,category,reward_kes,funded_slots,sponsor,created_by,status) VALUES($1,$2,$3,$4,$5,$6,$7,'pending') RETURNING id,title,status",[title,description,category,reward,slots,sponsor,req.session.user.id]);
+ res.status(201).json({task:t.rows[0],message:'Photo task saved as pending. Activate it only after the sponsor reward budget is received and verified.'});
+}));
+app.patch('/api/admin/photo-tasks/:id',requireAuth,requireAdmin,asyncRoute(async(req,res)=>{
+ const status=clean(req.body.status);if(!['active','paused','closed','rejected'].includes(status))return fail(res,400,'Invalid photo task status.');
+ const t=await query('UPDATE photo_tasks SET status=$1 WHERE id=$2 RETURNING id,status',[status,req.params.id]);if(!t.rowCount)return fail(res,404,'Photo task not found.');
+ res.json({task:t.rows[0]});
+}));
+app.patch('/api/admin/photo-submissions/:id',requireAuth,requireAdmin,asyncRoute(async(req,res)=>{
+ const status=clean(req.body.status);if(!['approved','rejected'].includes(status))return fail(res,400,'Choose approve or reject.');
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const q=await client.query("SELECT ps.*,pt.reward_kes,pt.funded_slots,pt.approved_slots FROM photo_submissions ps JOIN photo_tasks pt ON pt.id=ps.task_id WHERE ps.id=$1 FOR UPDATE OF ps,pt",[req.params.id]);
+  if(!q.rowCount||q.rows[0].status!=='pending'){await client.query('ROLLBACK');return fail(res,404,'Pending photo submission not found.');}
+  const row=q.rows[0];
+  if(status==='approved'&&row.approved_slots>=row.funded_slots){await client.query('ROLLBACK');return fail(res,409,'All funded places for this photo task have been used.');}
+  await client.query('UPDATE photo_submissions SET status=$1,reviewed_by=$2,reviewed_at=NOW() WHERE id=$3',[status,req.session.user.id,row.id]);
+  if(status==='approved'){
+   await client.query('UPDATE photo_tasks SET approved_slots=approved_slots+1 WHERE id=$1',[row.task_id]);
+   if(row.reward_kes>0)await client.query("INSERT INTO wallet_ledger(user_id,amount_kes,entry_type,reference,description,created_by) VALUES($1,$2,'adjustment',$3,$4,$5)",[row.user_id,row.reward_kes,'photo-task-'+row.id,'Approved photo task reward',req.session.user.id]);
+  }
+  await client.query('COMMIT');res.json({message:status==='approved'?'Photo approved'+(row.reward_kes>0?' and reward credited.':'.'):'Photo rejected.'});
+ }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+}));
 app.get('/api/admin/overview',requireAuth,requireAdmin,asyncRoute(async(_req,res)=>{
   const [users,jobs,surveys,withdrawals]=await Promise.all([
     query('SELECT COUNT(*)::int AS count FROM users WHERE role=\'student\''),
