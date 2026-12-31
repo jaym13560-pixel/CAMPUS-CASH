@@ -113,3 +113,33 @@ CREATE TABLE IF NOT EXISTS payments (
 CREATE INDEX IF NOT EXISTS idx_payments_user_created ON payments(user_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_payments_status_created ON payments(status,created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_memberships_payment_reference ON memberships(payment_reference) WHERE payment_reference IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS photo_tasks (
+ id BIGSERIAL PRIMARY KEY,
+ title TEXT NOT NULL,
+ description TEXT NOT NULL,
+ category TEXT NOT NULL DEFAULT 'general',
+ reward_kes INTEGER NOT NULL DEFAULT 0 CHECK (reward_kes >= 0),
+ funded_slots INTEGER NOT NULL CHECK (funded_slots > 0),
+ approved_slots INTEGER NOT NULL DEFAULT 0,
+ sponsor TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','active','paused','closed','rejected')),
+ created_by BIGINT REFERENCES users(id),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS photo_submissions (
+ id BIGSERIAL PRIMARY KEY,
+ task_id BIGINT NOT NULL REFERENCES photo_tasks(id),
+ user_id BIGINT NOT NULL REFERENCES users(id),
+ photo BYTEA NOT NULL,
+ mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg','image/png','image/webp')),
+ file_size INTEGER NOT NULL,
+ caption TEXT NOT NULL DEFAULT '',
+ consent_publication BOOLEAN NOT NULL DEFAULT FALSE,
+ status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+ reviewed_by BIGINT REFERENCES users(id),
+ reviewed_at TIMESTAMPTZ,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ UNIQUE(task_id,user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_photo_submissions_status ON photo_submissions(status,created_at DESC);
