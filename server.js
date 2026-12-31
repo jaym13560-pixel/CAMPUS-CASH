@@ -205,11 +205,11 @@ app.patch('/api/profile',requireAuth,asyncRoute(async(req,res)=>{
   const fullName=clean(req.body.fullName),email=emailOf(req.body.email),phone=clean(req.body.phone),university=clean(req.body.university),currentPassword=String(req.body.currentPassword||'');
   if(!fullName||fullName.length>120||!email||!university||university.length>160||phone.length>30) return fail(res,400,'Complete your name, email, phone number and university.');
   if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return fail(res,400,'Enter a valid email address.');
-  if(!currentPassword) return fail(res,400,'Enter your current password to confirm these changes.');
+  if(phone&&!normalizeMpesaPhone(phone)) return fail(res,400,'Enter a valid Kenyan mobile number.');\n  if(!currentPassword) return fail(res,400,'Enter your current password to confirm these changes.');
   const current=await query('SELECT password_hash FROM users WHERE id=$1',[req.session.user.id]);
   if(!current.rowCount||!(await bcrypt.compare(currentPassword,current.rows[0].password_hash))) return fail(res,403,'Your current password is incorrect.');
   try{
-    const updated=await query('UPDATE users SET full_name=$1,email=$2,phone=$3,university=$4 WHERE id=$5 RETURNING *',[fullName,email,phone,university,req.session.user.id]);
+    const normalizedPhone=phone?normalizeMpesaPhone(phone):'';\n     const updated=await query('UPDATE users SET full_name=$1,email=$2,phone=$3,university=$4 WHERE id=$5 RETURNING *',[fullName,email,normalizedPhone,university,req.session.user.id]);
     req.session.user=userView(updated.rows[0]);
     res.json({user:req.session.user,message:'Your account details have been updated.'});
   }catch(e){if(e.code==='23505')return fail(res,409,'That email address is already registered.');throw e;}
