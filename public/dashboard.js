@@ -49,7 +49,24 @@ $('#withdrawForm')?.addEventListener('submit',async e=>{e.preventDefault();const
 $('#jobCreateForm')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget,msg=$('#jobCreateMessage');setMessage(msg,'Submitting opportunity…');try{const out=await api('/api/admin/jobs',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(form).entries()))});setMessage(msg,out.message,true);form.reset();await loadAdmin();}catch(err){setMessage(msg,err.message);}});
 $('#surveyCreateForm')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget,msg=$('#surveyCreateMessage');try{const out=await api('/api/admin/surveys',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(form).entries()))});setMessage(msg,out.message,true);form.reset();await loadAdmin();}catch(err){setMessage(msg,err.message);}});
 $('#logoutBtn')?.addEventListener('click',async()=>{try{await api('/api/auth/logout',{method:'POST'});}finally{location.href='/';}});
-$('#year').textContent=new Date().getFullYear();
+
+const quizQuestions=[
+ {q:'Which planet is known as the Red Planet?',a:['Venus','Mars','Jupiter','Mercury'],c:1},
+ {q:'What is the capital city of Kenya?',a:['Mombasa','Kisumu','Nairobi','Nakuru'],c:2},
+ {q:'How many sides does a hexagon have?',a:['Five','Six','Seven','Eight'],c:1},
+ {q:'Which gas do plants absorb during photosynthesis?',a:['Oxygen','Nitrogen','Carbon dioxide','Hydrogen'],c:2},
+ {q:'What is the largest ocean on Earth?',a:['Atlantic','Indian','Arctic','Pacific'],c:3}
+];
+let quizIndex=0,quizScore=0,quizAnswered=false;
+function showQuiz(){const q=quizQuestions[quizIndex];$('#quizQuestion').textContent=q.q;$('#quizProgress').textContent='Question '+(quizIndex+1)+' of '+quizQuestions.length+' · Score '+quizScore;$('#quizFeedback').textContent='';$('#quizNext').disabled=true;quizAnswered=false;$('#quizAnswers').innerHTML=q.a.map((a,i)=>'<button type="button" class="quiz-option" data-answer="'+i+'">'+esc(a)+'</button>').join('');}
+$('#quizAnswers')?.addEventListener('click',e=>{const b=e.target.closest('[data-answer]');if(!b||quizAnswered)return;quizAnswered=true;const correct=Number(b.dataset.answer)===quizQuestions[quizIndex].c;if(correct)quizScore++;$('#quizAnswers').querySelectorAll('button').forEach(x=>x.disabled=true);setMessage($('#quizFeedback'),correct?'Correct!':'Not quite. Correct answer: '+quizQuestions[quizIndex].a[quizQuestions[quizIndex].c],correct);$('#quizProgress').textContent='Question '+(quizIndex+1)+' of '+quizQuestions.length+' · Score '+quizScore;$('#quizNext').disabled=false;});
+$('#quizNext')?.addEventListener('click',()=>{if(quizIndex<quizQuestions.length-1){quizIndex++;showQuiz();}else{setMessage($('#quizFeedback'),'Quiz complete. Your practice score: '+quizScore+'/'+quizQuestions.length+'. This is not a cash reward.',true);$('#quizNext').textContent='Restart quiz';$('#quizNext').disabled=false;$('#quizNext').onclick=()=>{quizIndex=0;quizScore=0;$('#quizNext').textContent='Next question';$('#quizNext').onclick=null;showQuiz();};}});
+let mathExpected=0;
+function newMath(){const a=2+Math.floor(Math.random()*18),b=2+Math.floor(Math.random()*18),op=Math.floor(Math.random()*3);if(op===0){mathExpected=a+b;$('#mathQuestion').textContent=a+' + '+b+' = ?';}else if(op===1){mathExpected=a+b;$('#mathQuestion').textContent=(a+b)+' − '+b+' = ?';}else{mathExpected=a*b;$('#mathQuestion').textContent=a+' × '+b+' = ?';}$('#mathAnswer').value='';$('#mathFeedback').textContent='';}
+$('#mathForm')?.addEventListener('submit',e=>{e.preventDefault();const val=Number($('#mathAnswer').value);setMessage($('#mathFeedback'),val===mathExpected?'Correct answer! Great work.':'Not quite. Try another question.',val===mathExpected);});
+$('#mathNext')?.addEventListener('click',newMath);
+showQuiz();newMath();
+\n$('#year').textContent=new Date().getFullYear();
 const sidebar=$('#dashboardSidebar'),menuButton=$('#sidebarToggle');
 menuButton?.addEventListener('click',()=>sidebar?.classList.toggle('open'));
 sidebar?.querySelectorAll('.side-link').forEach(link=>link.addEventListener('click',()=>{sidebar.classList.remove('open');sidebar.querySelectorAll('.side-link').forEach(x=>x.classList.remove('active'));link.classList.add('active');}));
