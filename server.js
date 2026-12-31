@@ -269,6 +269,8 @@ app.get('/api/admin/overview',requireAuth,requireAdmin,asyncRoute(async(_req,res
     query("SELECT COUNT(*)::int AS count FROM withdrawals WHERE status='pending'")
   ]);res.json({students:users.rows[0].count,pendingJobs:jobs.rows[0].count,pendingSurveys:surveys.rows[0].count,pendingWithdrawals:withdrawals.rows[0].count});
 }));
+app.get('/api/admin/students',requireAuth,requireAdmin,asyncRoute(async(_req,res)=>{const r=await query("SELECT id,full_name,email,phone,university,status,created_at FROM users WHERE role='student' ORDER BY created_at DESC LIMIT 200");res.json({students:r.rows});}));
+app.patch('/api/admin/students/:id',requireAuth,requireAdmin,asyncRoute(async(req,res)=>{const status=clean(req.body.status);if(!['active','suspended'].includes(status))return fail(res,400,'Choose active or suspended.');const r=await query("UPDATE users SET status=$1 WHERE id=$2 AND role='student' RETURNING id,full_name,status",[status,req.params.id]);if(!r.rowCount)return fail(res,404,'Student account not found.');res.json({student:r.rows[0],message:'Student account status updated.'});}));
 app.get('/api/admin/review-queue',requireAuth,requireAdmin,asyncRoute(async(_req,res)=>{
  const [jobs,surveys,withdrawals,campaigns]=await Promise.all([
   query("SELECT j.*,u.full_name AS creator FROM jobs j LEFT JOIN users u ON u.id=j.created_by WHERE j.status='pending' ORDER BY j.created_at"),
