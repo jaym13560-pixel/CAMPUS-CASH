@@ -167,3 +167,15 @@
 .payout-destination{padding:11px 13px;border-radius:6px;background:#edf5ef;color:#516b59;font-size:11px;line-height:1.6}
 .payout-destination a{color:#226a43;text-decoration:underline;font-weight:700}
 @media(max-width:650px){.survey-card{padding:12px 0}.survey-card-head b,.survey-card-head strong{font-size:10px}.survey-card>p{font-size:10px}.survey-submit-form textarea{min-height:72px}}
+
+/* Interactive practice activities */
+.mini-game{padding:16px;border:1px solid #e3eae3;border-radius:8px;background:#fbfdfb}
+.game-question{font-size:16px;font-weight:750;color:#203d2d;margin:4px 0 15px}
+.game-answers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.quiz-option{padding:11px 13px;border:1px solid #dbe5dc;border-radius:6px;background:#fff;text-align:left;color:#405448;font-size:12px;cursor:pointer}
+.quiz-option:hover:not(:disabled){border-color:#43865a;background:#f1f8f2}
+.quiz-option:disabled{opacity:.7;cursor:default}
+.game-footer{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:13px;color:#7a887d;font-size:10px}
+.math-answer{display:flex;gap:9px;align-items:center;max-width:460px}
+.math-answer input{min-width:0;flex:1;padding:11px;border:1px solid #dce4d9;border-radius:6px;font:inherit}
+@media(max-width:520px){.game-answers{grid-template-columns:1fr}.game-question{font-size:14px}.math-answer{align-items:stretch;flex-direction:column}.math-answer .btn{align-self:flex-start}}
